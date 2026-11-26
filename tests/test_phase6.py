@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -324,6 +325,12 @@ def test_ladder_l1_waitlist_approve_reject_expiry(cfg):
         ladder.approve(cfg, "trend-ema-cross-4h-01")               # L2 -> L3 csak l2_pass után
     later = dt.datetime.now(dt.UTC) + dt.timedelta(days=15)
     assert ("trend-ema-cross-4h-03", "L1", "L0") in ladder.apply(cfg, now=later)["changes"]
+    # a lejárt és az elutasított variáns ugyanazzal a régi ítélettel nem kerül vissza a várólistára
+    assert ladder.apply(cfg, now=later)["changes"] == []
+    assert ladder.level(cfg, "trend-ema-cross-4h-02") == ladder.level(cfg, "trend-ema-cross-4h-03") == "L0"
+    time.sleep(0.01)                                                # az új ítélet időbélyege későbbi legyen
+    _verdict(cfg, "trend-ema-cross-4h-03", "pass")                 # egy új ítélet viszont igen
+    assert ("trend-ema-cross-4h-03", "L0", "L1") in ladder.apply(cfg)["changes"]
     with connect(cfg.db_path) as conn:
         actors = [r["actor"] for r in conn.execute("SELECT actor FROM ladder_events ORDER BY event_id")]
         with pytest.raises(Exception, match="append-only"):
