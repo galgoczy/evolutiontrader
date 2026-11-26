@@ -68,9 +68,13 @@ def apply(cfg: Config, now: dt.datetime | None = None, paper_verdicts: list[dict
     v = latest_verdicts(cfg)
     if not v.empty:
         v = v[v["judge_version"] == cfg.judge_version]
+    with connect(cfg.db_path) as conn:   # mikor került le utoljára L1-ről (lejárat, elutasítás, holdout-bukás)
+        left_l1 = dict(conn.execute("SELECT strategy_id, MAX(created_at) FROM ladder_events "
+                                    "WHERE from_level = 'L1' AND to_level = 'L0' GROUP BY strategy_id").fetchall())
     for r in v.itertuples():
         lvl = level(cfg, r.strategy_id)
-        if lvl == "L0" and r.gate_result == "pass":
+        if lvl == "L0" and r.gate_result == "pass" and r.created_at > left_l1.get(r.strategy_id, ""):
+            # csak új ítélet léptet vissza; a már egyszer lejárt / elutasított pass nem kerül újra a várólistára
             set_level(cfg, r.strategy_id, "L1", f"L1 visszateszt-kapu átment (trial {r.trial_id})", "judge")
             changes.append((r.strategy_id, "L0", "L1"))
         elif lvl == "L1" and r.gate_result == "fail":
